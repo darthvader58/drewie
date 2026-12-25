@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Drewie \u2014 draw the idea",
+  "version": "0.3.0",
+  "description": "A little drawing companion for big ideas. Explain the page with animated sketches.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "offscreen"
+  ],
+  "minimum_chrome_version": "116",
+  "host_permissions": [
+    "http://127.0.0.1:4317/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Draw it out with Drewie"
+  },
+  "options_page": "options.html",
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+D"
+      },
+      "description": "Open Drewie"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "overlay.css"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}

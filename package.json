@@ -1,0 +1,40 @@
+{
+  "name": "drewie",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "A little drawing companion for big ideas",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "node --env-file-if-exists=.env --watch server/index.js",
+    "test": "node --test tests/*.test.js",
+    "check": "node scripts/check.js",
+    "test:browser": "node scripts/test-browser.js",
+    "test:live": "node scripts/test-live-browser.js",
+    "test:view": "node scripts/test-view-stability.js",
+    "test:recovery": "node scripts/test-capture-recovery.js",
+    "start:memory": "node --env-file-if-exists=.env scripts/start-memory.js",
+    "start:opencode": "node --env-file-if-exists=.env scripts/start-opencode.js",
+    "start:ollama": "node --env-file-if-exists=.env scripts/start-ollama.js",
+    "memory:model": "node scripts/configure-memory-model.js",
+    "services:start": "node scripts/services.js start",
+    "services:status": "node scripts/services.js status",
+    "services:stop": "node scripts/services.js stop",
+    "test:voice": "node scripts/test-voice.js",
+    "package": "node scripts/package-release.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.310",
+    "@openai/codex-sdk": "^0.164.0",
+    "@opencode-ai/sdk": "^1.19.4",
+    "ajv": "^8.20.0",
+    "opencode-ai": "^1.19.4",
+    "supermemory": "^5.0.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+.env
+.runtime/
+artifacts/
+.DS_Store
+
+# Public evaluation corpora and generated responses are downloaded, not vendored.
+benchmarks/data/
+benchmarks/results/
