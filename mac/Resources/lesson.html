@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;cursor:default;user-select:none}
+#backdrop,#ink{position:fixed;inset:0;width:100%;height:100%}
+#backdrop:not([src]){display:none}
+#ink{overflow:visible;transition:opacity .35s}
+#ink.away{opacity:0}
+.sketch-label{fill:#38303f;paint-order:stroke fill;stroke:#fffdf9;stroke-width:6px;stroke-linejoin:round}
+.sketch-shape{opacity:0;filter:drop-shadow(0 0 1.5px #fffdf9) drop-shadow(0 0 1.5px #fffdf9)}
+.sketch-shape.on{opacity:1;transition:opacity .2s}
+.sketch-shape .sketch-stroke{stroke-dasharray:1;stroke-dashoffset:1}
+.sketch-shape.on .sketch-stroke{stroke-dashoffset:0;transition:stroke-dashoffset .6s ease-out}
+#note{position:fixed;left:50%;bottom:7%;transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:min(680px,90%);padding:10px 16px;background:#fffdf9f2;color:#40364b;border-radius:12px;box-shadow:0 4px 24px #0003;font:15px/1.5 -apple-system,sans-serif}
+#note:empty,.card #note{display:none}
+@media (prefers-reduced-motion:reduce){.sketch-shape.on,.sketch-shape.on .sketch-stroke,#ink{transition:none}}
+</style></head><body><img id="backdrop" alt=""><svg id="ink"></svg><div id="note" role="status"></div>
+<script src="renderer.js"></script><script>
+const ink = document.getElementById('ink'), note = document.getElementById('note');
+const drewie = {
+  show(step, height) { DrewieDrawing.render(ink, step, false, 1, height); ink.classList.remove('away'); note.textContent = step.explanation; },
+  reveal(indexes) { const shapes = ink.querySelectorAll('.sketch-shape'); for (const i of indexes) shapes[i]?.classList.add('on'); },
+  away() { ink.classList.add('away'); },
+  note(text) { note.textContent = text; },
+  card(image) { document.body.classList.add('card'); document.getElementById('backdrop').src = image; },
+  clear() { ink.replaceChildren(); note.textContent = ''; }
+};
+</script></body></html>

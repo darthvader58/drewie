@@ -38,7 +38,7 @@ const groundingSchema = {
 
 // Nebius is a complete drawing route. A configured vision model reads the capture;
 // NVIDIA Nemotron creates the teaching narrative and every drawing primitive.
-export async function runNebius({ prompt, screenshot, model, signal, onStatus, fetcher = fetch }) {
+export async function runNebius({ prompt, screenshot, model, signal, onStatus, fetcher = fetch, system = SYSTEM, schema = sceneSchema }) {
   if (!model?.startsWith('nvidia/')) throw new Error('Set DREWIE_NEBIUS_MODEL to an NVIDIA model ID from your Nebius catalog.');
   const visionModel = process.env.DREWIE_NEBIUS_VISION_MODEL;
   let content = prompt;
@@ -55,7 +55,7 @@ export async function runNebius({ prompt, screenshot, model, signal, onStatus, f
   const userContent = screenshot && visionModel === model
     ? [{ type: 'text', text: content }, { type: 'image_url', image_url: { url: screenshot } }]
     : content;
-  return completion({ model, signal, fetcher, schema: sceneSchema, messages: [
-    { role: 'system', content: SYSTEM }, { role: 'user', content: userContent }
+  return completion({ model, signal, fetcher, schema, messages: [
+    { role: 'system', content: system }, { role: 'user', content: userContent }
   ] });
 }

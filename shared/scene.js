@@ -36,18 +36,31 @@ export const sceneSchema = {
 };
 
 export const CAPTION_TOP = 430;
+export const BOARD_HEIGHT = 600;
+// A desktop canvas is 1000 units wide with the display's own proportions, so
+// circles stay round. `cue` ties each shape to the words that introduce it.
+export function sceneSchemaFor(canvas) {
+  if (!canvas) return sceneSchema;
+  const schema = structuredClone(sceneSchema);
+  const shape = schema.properties.steps.items.properties.shapes.items;
+  shape.properties.y.maximum = canvas.height - 40;
+  shape.properties.h = { type: 'number', minimum: 40 - canvas.height, maximum: canvas.height - 40 };
+  shape.properties.cue = { type: 'string', maxLength: 80 };
+  shape.required = [...shape.required, 'cue'];
+  return schema;
+}
 const round = n => Math.round(n * 100) / 100;
 // The bottom band belongs to the spoken caption. Lift (and only if necessary,
 // uniformly shrink) the drawn diagram above it. Highlights mark real page
 // content, so they stay exactly where the model put them.
-function fitAboveCaption(shapes) {
+function fitAboveCaption(shapes, captionTop) {
   const ink = shapes.filter(s => s.kind !== 'highlight');
   if (!ink.length) return;
   const ys = ink.flatMap(s => [s.y, s.y + s.h]), xs = ink.flatMap(s => [s.x, s.x + s.w]);
   const top = Math.min(...ys), bottom = Math.max(...ys), height = bottom - top;
-  if (bottom <= CAPTION_TOP) return;
-  const target = Math.max(10, Math.min(top, CAPTION_TOP - height));
-  const scale = Math.min(1, (CAPTION_TOP - target) / (height || 1));
+  if (bottom <= captionTop) return;
+  const target = Math.max(10, Math.min(top, captionTop - height));
+  const scale = Math.min(1, (captionTop - target) / (height || 1));
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   for (const s of ink) {
     s.x = round(cx + (s.x - cx) * scale); s.y = round(target + (s.y - top) * scale);
@@ -55,16 +68,16 @@ function fitAboveCaption(shapes) {
   }
 }
 
-export function validateGeometry(scene) {
+export function validateGeometry(scene, height = BOARD_HEIGHT) {
   for (const step of scene.steps) {
     for (const s of step.shapes) {
       if (s.kind === 'triangle-equilateral') s.h = round(s.w * Math.sqrt(3) / 2);
       if (!['arrow', 'line'].includes(s.kind) && (s.w < 0 || s.h < 0)) throw new Error('Shapes need positive dimensions.');
-      if (s.x + s.w < 0 || s.x + s.w > 1000 || s.y + s.h < 0 || s.y + s.h > 600) {
+      if (s.x + s.w < 0 || s.x + s.w > 1000 || s.y + s.h < 0 || s.y + s.h > height) {
         throw new Error('Drawing extends beyond the board.');
       }
     }
-    fitAboveCaption(step.shapes);
+    fitAboveCaption(step.shapes, height - (BOARD_HEIGHT - CAPTION_TOP));
   }
   return scene;
 }

@@ -8,6 +8,29 @@ Keep the conversation on the drawing: circle part of Drewie's visible diagram an
 
 Drewie does **not** navigate websites or click through lessons. The learner controls navigation.
 
+## Drewie for Mac (in development)
+
+`mac/` is a native menu bar app that teaches over any app, not just the browser. The Chrome extension below is frozen at its current features.
+
+```sh
+npm ci
+mac/build.sh --open     # needs Xcode; first launch asks for permissions
+```
+
+- **Hold Right ⌥** and ask aloud. Move the pointer around something to point at it; no click needed.
+- **Double-tap Right ⌥** for the pen: circle, underline or draw, then double-tap again and type or hold to ask. Esc discards the marks.
+- **Tap Right ⌥** to stop and clear. Draw on Drewie's own drawing to ask a follow-up.
+
+Drewie never clicks, types or takes focus. Its drawing layer lets clicks through; the pen layer catches the mouse (including scrolling) only while the pen is on. If the page scrolls or the window moves, the ink fades, the voice continues, and a button offers the drawing on the saved view.
+
+Permissions: **Screen Recording** (one picture of one display per question), **Input Monitoring** (the Right ⌥ key; Drewie sees modifier changes and a count of key presses, never which keys), and **Microphone** (only while you hold the key). Builds are ad-hoc signed, so macOS may ask again after a rebuild unless `DREWIE_SIGN_IDENTITY` names a certificate.
+
+The question, screenshot, app name and window title go to the chosen model. Audio goes to OpenAI for transcription. Checks: `cd mac && xcrun swift test`, and `mac/build/Drewie.app/Contents/MacOS/Drewie --self-test <folder>`, which briefly draws on your screen and confirms focus and clicks are untouched.
+
+**Known gap:** the first step took 8–11 seconds in repeated tests on one circled screenshot with Claude Sonnet; the target is 4.
+
+Inspired by [Clicky](https://github.com/farzaa/clicky) and [Sentient OS](https://github.com/Sentient-OS-Labs/sentient-os). Drewie's code is its own.
+
 ## Run locally
 
 Requires Node.js 22+ and a Chromium browser.

@@ -45,16 +45,17 @@
     labels.push({ parent, text, lines, size, x: left, y: top, w, h, anchor: { x, y }, fixed, callout });
   }
   const overlaps = (a,b) => a.x < b.x+b.w+8 && a.x+a.w+8 > b.x && a.y < b.y+b.h+8 && a.y+a.h+8 > b.y;
-  function placeLabels(svg) {
+  function placeLabels(svg, height) {
+    const floor = height - 165;
     const occupied = [];
     // Keep fitted labels inside their shapes; place free labels around them.
     for (const label of [...labels].sort((a,b) => Number(b.fixed)-Number(a.fixed))) {
       const original = { x: label.x, y: label.y };
-      const clamp = (x,y) => ({ x: Math.max(10, Math.min(990-label.w,x)), y: Math.max(10,Math.min(435-label.h,y)), w: label.w,h:label.h });
+      const clamp = (x,y) => ({ x: Math.max(10, Math.min(990-label.w,x)), y: Math.max(10,Math.min(floor-label.h,y)), w: label.w,h:label.h });
       let box = clamp(label.x,label.y);
       if (!label.fixed && occupied.some(b=>overlaps(box,b))) {
         const candidates = [];
-        for (let y=10;y+label.h<=435;y+=20) for(let x=10;x+label.w<=990;x+=20) {
+        for (let y=10;y+label.h<=floor;y+=20) for(let x=10;x+label.w<=990;x+=20) {
           const candidate={x,y,w:label.w,h:label.h};
           if(!occupied.some(b=>overlaps(candidate,b))) candidates.push(candidate);
         }
@@ -72,17 +73,20 @@
     }
     svg.dataset.labelCollisions=String(occupied.filter((b,i)=>occupied.slice(0,i).some(a=>overlaps(a,b))).length);
   }
-  function render(svg, step, animate = true, speed = 1) {
+  // `height` is set only by the desktop app, whose canvas matches the display.
+  function render(svg, step, animate = true, speed = 1, height) {
     svg.replaceChildren(); labels = [];
     svg.style.setProperty('--appear-duration', `${450 / speed}ms`);
     svg.style.setProperty('--stroke-duration', `${600 / speed}ms`);
-    svg.setAttribute('viewBox', '0 0 1000 600');
+    svg.setAttribute('viewBox', `0 0 1000 ${height || 600}`);
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', step.title + '. ' + step.explanation);
     svg.append(node('title', {}, step.title));
     step.shapes.forEach((s, index) => {
-      const [stroke, fill] = colors[s.color] || colors.purple;
+      const [stroke, tint] = colors[s.color] || colors.purple;
+      // Over a live screen, an unlabelled outline must not hide what it circles.
+      const fill = height && !s.text.trim() ? 'none' : tint;
       const g = node('g', { class: animate ? 'sketch-shape animate' : 'sketch-shape', style: `--delay:${index * 130 / speed}ms`, color: stroke });
       if (s.kind === 'box' || s.kind === 'circle') {
         g.append(s.kind === 'box'
@@ -113,7 +117,7 @@
       } else if (s.kind === 'text') textLines(g, s.text, s.x, s.y + 24, s.w, false, s.h);
       svg.append(g);
     });
-    placeLabels(svg);
+    placeLabels(svg, height || 600);
   }
   const mascot = `<svg viewBox="0 0 80 80" aria-hidden="true"><path d="M20 22 Q40 9 60 22 L65 57 Q40 72 15 57Z" fill="#eee4fc" stroke="#7656b3" stroke-width="2.5"/><path d="M27 18 Q40 11 53 18" fill="none" stroke="#7656b3" stroke-width="2.5"/><ellipse cx="30" cy="38" rx="3" ry="5" fill="#493566"/><ellipse cx="50" cy="38" rx="3" ry="5" fill="#493566"/><path d="M34 49 Q40 55 46 49" fill="none" stroke="#493566" stroke-width="2.5" stroke-linecap="round"/><ellipse cx="24" cy="46" rx="5" ry="3" fill="#efb7ad"/><ellipse cx="56" cy="46" rx="5" ry="3" fill="#efb7ad"/><path d="M63 44 L75 26 L79 29 L67 48Z" fill="#f3c36a" stroke="#9a7941" stroke-width="1.5"/><path d="M18 58 L14 64 M59 59 L64 65" stroke="#7656b3" stroke-width="3" stroke-linecap="round"/></svg>`;
   globalThis.DrewieDrawing = { render, mascot };

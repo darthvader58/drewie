@@ -4,7 +4,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import Ajv from 'ajv';
-import { sceneSchema, validateGeometry } from '../shared/scene.js';
+import { sceneSchema, sceneSchemaFor, validateGeometry } from '../shared/scene.js';
 import { MAX_TURNS } from '../shared/conversation.js';
 import { generateLesson } from './harness.js';
 import { captureStore } from './captures.js';
@@ -16,9 +16,37 @@ import { memoryConfigured, memoryStatus, memoryConnection, memoryNamespace, memo
 const root = fileURLToPath(new URL('../', import.meta.url));
 const schemaCheck = new Ajv({ allErrors: true }).compile(sceneSchema);
 const stepCheck = new Ajv().compile(sceneSchema.properties.steps.items);
-export function validateScene(scene) {
-  if (!schemaCheck(scene)) throw new Error('The model returned an invalid drawing. Try a simpler question.');
-  return validateGeometry(scene);
+const canvasChecks = new Map();
+function checksFor(canvas) {
+  if (!canvas) return { scene: schemaCheck, step: stepCheck };
+  if (!canvasChecks.has(canvas.height)) {
+    const schema = sceneSchemaFor(canvas);
+    if (canvasChecks.size >= 16) canvasChecks.clear();
+    canvasChecks.set(canvas.height, { scene: new Ajv().compile(schema), step: new Ajv().compile(schema.properties.steps.items) });
+  }
+  return canvasChecks.get(canvas.height);
+}
+export function validateScene(scene, canvas) {
+  if (!checksFor(canvas).scene(scene)) throw new Error('The model returned an invalid drawing. Try a simpler question.');
+  return validateGeometry(scene, canvas?.height);
+}
+// Steps are shown in order while the rest is still being written. The first
+// invalid one stops publishing; the finished lesson then goes through repair.
+export function stepPublisher(canvas) {
+  const steps = []; let open = true;
+  return {
+    steps,
+    add(step, index) {
+      // A model that restarts its draft sends early steps again: keep the first.
+      if (!open || index !== steps.length) return;
+      try {
+        if (!checksFor(canvas).step(step)) throw new Error('Invalid step.');
+        steps.push(validateGeometry({ steps: [structuredClone(step)] }, canvas?.height).steps[0]);
+      } catch { open = false; }
+    },
+    // What the learner already saw is final, even if a repair rewrote it.
+    finish(scene) { return steps.length ? { ...scene, steps: [...steps, ...scene.steps.slice(steps.length)] } : scene; }
+  };
 }
 
 export function validateInput(body) {
@@ -30,13 +58,18 @@ export function validateInput(body) {
   if (body.review !== undefined && typeof body.review !== 'boolean') throw new Error('Invalid review setting.');
   if (body.screenshot && (typeof body.screenshot !== 'string' || body.screenshot.length > 3000000 || !/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(body.screenshot))) throw new Error('Screenshot must be a PNG or JPEG under 3 MB.');
   if (body.baseScreenshot && (typeof body.baseScreenshot !== 'string' || body.baseScreenshot.length > 3000000 || !/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(body.baseScreenshot))) throw new Error('Invalid base capture.');
+  let canvas = null;
+  if (body.canvas != null) {
+    if (!Number.isInteger(body.canvas.height) || body.canvas.height < 300 || body.canvas.height > 2400) throw new Error('Invalid drawing canvas.');
+    canvas = { height: body.canvas.height };
+  }
   if (body.conversation) {
     const c = body.conversation;
-    if (JSON.stringify(c).length > 1250000 || !Array.isArray(c.turns) || c.turns.length > MAX_TURNS || c.turns.some(t => typeof t.question !== 'string' || t.question.length > 2000 || typeof t.answer !== 'string' || t.answer.length > 4000) || typeof c.title !== 'string' || c.title.length > 90 || !stepCheck(c.drawing) || (c.sourceChanged !== undefined && typeof c.sourceChanged !== 'boolean')) throw new Error('Invalid drawing conversation.');
-    validateGeometry({ steps: [c.drawing] });
+    if (JSON.stringify(c).length > 1250000 || !Array.isArray(c.turns) || c.turns.length > MAX_TURNS || c.turns.some(t => typeof t.question !== 'string' || t.question.length > 2000 || typeof t.answer !== 'string' || t.answer.length > 4000) || typeof c.title !== 'string' || c.title.length > 90 || !checksFor(canvas).step(c.drawing) || (c.sourceChanged !== undefined && typeof c.sourceChanged !== 'boolean')) throw new Error('Invalid drawing conversation.');
+    validateGeometry({ steps: [c.drawing] }, canvas?.height);
   }
   if (body.memory !== undefined && typeof body.memory !== 'boolean') throw new Error('Invalid memory setting.');
-  return { harness: body.harness, question: body.question.trim(), context: body.context, screenshot: body.screenshot || null, baseScreenshot: body.baseScreenshot || null, conversation: body.conversation || null, review: body.review === true, reviewer: body.reviewer || 'same', memory: body.memory === true };
+  return { ...(canvas ? { canvas } : {}), harness: body.harness, question: body.question.trim(), context: body.context, screenshot: body.screenshot || null, baseScreenshot: body.baseScreenshot || null, conversation: body.conversation || null, review: body.review === true, reviewer: body.reviewer || 'same', memory: body.memory === true };
 }
 
 const assets = {
@@ -135,7 +168,9 @@ export function createServer({ token, generate = generateLesson, transcribe = tr
         const input = validateInput(await bodyJSON(req));
         const id = randomUUID(), controller = new AbortController();
         const job = { id, status: 'running', message: 'Captured. You can keep browsing while I draw…', created: Date.now(), controller,
-          snapshot: structuredClone(input) };
+          snapshot: structuredClone(input), steps: [] };
+        const publisher = stepPublisher(input.canvas);
+        job.steps = publisher.steps;
         // Persist before starting inference; navigation cannot erase this request.
         await captures.save(job);
         jobs.set(id, job);
@@ -150,20 +185,23 @@ export function createServer({ token, generate = generateLesson, transcribe = tr
             catch { job.memory = 'recall-unavailable'; }
           } else job.memory = input.memory ? 'not-configured' : 'off';
           controller.signal.throwIfAborted();
-          const scene = validateScene(await generate(input, {
-            signal: controller.signal, validate: validateScene,
+          const scene = publisher.finish(validateScene(await generate(input, {
+            signal: controller.signal, validate: scene => validateScene(scene, input.canvas),
+            onStep: publisher.add,
             onStatus: message => { if (job.status === 'running') job.message = message; }
-          }));
+          }), input.canvas));
           controller.signal.throwIfAborted();
-          if (input.memory && memoryConfigured()) {
-            job.message = 'Saving our learning thread…';
-            try { const saved = await rememberLesson(input, scene, controller.signal); job.memory = 'saved'; job.memoryId = saved.id; }
-            catch { job.memory = 'save-unavailable'; }
-          }
           return scene;
         })();
         Promise.resolve(work).then(scene => {
-          if (job.status === 'running') { job.scene = validateScene(scene); job.status = 'done'; job.message = 'Ready. Let’s draw this out.'; }
+          if (job.status !== 'running') return;
+          job.scene = scene; job.status = 'done'; job.message = 'Ready. Let’s draw this out.';
+          clearTimeout(timer);
+          if (input.harness === 'demo' || !input.memory || !memoryConfigured()) return;
+          // The lesson is already visible; remembering it must not hold it up.
+          job.memory = 'saving';
+          return captures.save(job).catch(() => {}).then(() => rememberLesson(input, scene, AbortSignal.timeout(20000)))
+            .then(saved => { job.memory = 'saved'; job.memoryId = saved.id; }, () => { job.memory = 'save-unavailable'; });
         }).catch(error => {
           if (job.status === 'running') { job.status = 'error'; job.message = String(error.message || 'Could not create this lesson.').slice(0, 500); }
         }).finally(async () => { clearTimeout(timer); await captures.save(job).catch(() => {}); });
@@ -174,7 +212,7 @@ export function createServer({ token, generate = generateLesson, transcribe = tr
         const job = jobs.get(match[1]) || await captures.read(match[1]);
         if (!job) return json(res, 404, { error: 'That sketch has expired. Start a new one.' });
         if (req.method === 'DELETE') { job.status = 'cancelled'; job.message = 'Sketch cancelled.'; job.controller?.abort(); await captures.save(job); return json(res, 200, { ok: true }); }
-        if (req.method === 'GET') return json(res, 200, { id: job.id, status: job.status, message: job.message, scene: job.scene, memory: job.memory,
+        if (req.method === 'GET') return json(res, 200, { id: job.id, status: job.status, message: job.message, scene: job.scene, steps: job.steps, memory: job.memory,
           ...(url.searchParams.has('snapshot') ? { snapshot: job.snapshot } : {}) });
       }
       return json(res, 404, { error: 'Not found.' });
